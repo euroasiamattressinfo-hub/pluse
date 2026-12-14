@@ -33,11 +33,14 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Prepare signing keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+          if [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
-          fi
-          if [ ! -f debug.keystore ]; then
+          elif [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+          else
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -48,7 +51,6 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
-          keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E 'SHA1:|SHA256:' || true
 
       - name: Prepare Firebase config
         env:
@@ -58,12 +60,20 @@ jobs:
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
             echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
           elif [ ! -f app/google-services.json ]; then
-            echo "::warning::app/google-services.json not found in repository or GOOGLE_SERVICES_JSON secret."
+            echo "::error::Firebase config is missing. Add app/google-services.json or set the GOOGLE_SERVICES_JSON repository secret."
+            exit 1
           fi
 
           if [ -f app/google-services.json ]; then
-            python3 - <<'PY'
+            signing_sha1="$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | awk -F': ' '/SHA1:/{gsub(":", "", $2); print tolower($2); exit}')"
+            if [ -z "$signing_sha1" ]; then
+              echo "::error::Could not read the APK signing certificate SHA-1."
+              exit 1
+            fi
+            echo "::notice::Android signing certificate SHA-1: $signing_sha1"
+            ANDROID_SHA1="$signing_sha1" python3 - <<'PY'
           import json
+          import os
           from pathlib import Path
 
           path = Path("app/google-services.json")
@@ -71,12 +81,35 @@ jobs:
               config = json.loads(path.read_text(encoding="utf-8"))
           except json.JSONDecodeError as exc:
               raise SystemExit(
-                  f"::error::{path} is not valid JSON at line {exc.lineno}, column {exc.colno}: {exc.msg}"
+                  f"::error::{path} is not valid JSON at line {exc.lineno}, "
+                  f"column {exc.colno}: {exc.msg}"
               )
-
           if not isinstance(config, dict) or "project_info" not in config or "client" not in config:
               raise SystemExit(
                   f"::error::{path} is missing required Firebase fields: project_info and client"
+              )
+
+          expected_package = "com.aistudio.pulsesocial.xkqmrw"
+          android_clients = [
+              client
+              for client in config["client"]
+              if isinstance(client, dict)
+              and client.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              == expected_package
+          ]
+          registered_sha1 = {
+              oauth.get("android_info", {}).get("certificate_hash", "").replace(":", "").lower()
+              for client in android_clients
+              for oauth in client.get("oauth_client", [])
+              if oauth.get("client_type") == 1
+          }
+          signing_sha1 = os.environ["ANDROID_SHA1"].replace(":", "").lower()
+          if signing_sha1 not in registered_sha1:
+              raise SystemExit(
+                  "::error::The APK signing certificate is not registered for Google Sign-In. "
+                  "Save a stable signing keystore as the DEBUG_KEYSTORE_BASE64 repository secret, "
+                  "add its SHA-1 in Firebase Project Settings > Your apps > Android, then update "
+                  "app/google-services.json or the GOOGLE_SERVICES_JSON secret."
               )
           PY
           fi
