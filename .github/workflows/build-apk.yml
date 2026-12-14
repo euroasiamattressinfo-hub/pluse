@@ -54,32 +54,69 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
-          elif [ ! -f app/google-services.json ]; then
-            echo "::warning::app/google-services.json not found in repository or GOOGLE_SERVICES_JSON secret."
-          fi
-
-          if [ -f app/google-services.json ]; then
-            python3 - <<'PY'
+          python3 - <<'PY'
+          import base64
           import json
+          import os
           from pathlib import Path
 
           path = Path("app/google-services.json")
+
+          if not path.is_file():
+                  raw = os.environ.get("GOOGLE_SERVICES_JSON", "").strip()
+                  if not raw:
+                      raise SystemExit(
+                          "::error::Firebase configuration is missing. Commit app/google-services.json "
+                          "or set the GOOGLE_SERVICES_JSON repository secret."
+                      )
+
+                  try:
+                      config = json.loads(raw)
+                  except json.JSONDecodeError:
+                      try:
+                          decoded = base64.b64decode(raw, validate=True).decode("utf-8")
+                          config = json.loads(decoded)
+                      except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                          raise SystemExit(
+                              "::error::GOOGLE_SERVICES_JSON is neither valid JSON nor valid "
+                              "base64-encoded JSON."
+                          ) from exc
+
+                  path.parent.mkdir(parents=True, exist_ok=True)
+                  path.write_text(json.dumps(config, indent=2), encoding="utf-8")
+                  print("Restored app/google-services.json from GOOGLE_SERVICES_JSON secret.")
+
           try:
-              config = json.loads(path.read_text(encoding="utf-8"))
+                  config = json.loads(path.read_text(encoding="utf-8"))
           except json.JSONDecodeError as exc:
-              raise SystemExit(
-                  f"::error::{path} is not valid JSON at line {exc.lineno}, column {exc.colno}: {exc.msg}"
-              )
+                  raise SystemExit(
+                      f"::error::{path} is not valid JSON at line {exc.lineno}, "
+                      f"column {exc.colno}: {exc.msg}"
+                  )
 
           if not isinstance(config, dict) or "project_info" not in config or "client" not in config:
-              raise SystemExit(
-                  f"::error::{path} is missing required Firebase fields: project_info and client"
-              )
+                  raise SystemExit(
+                      f"::error::{path} is missing required Firebase fields: project_info and client"
+                  )
+
+          package_names = {
+                  package_name
+                  for client in config["client"]
+                  if isinstance(client, dict)
+                  for package_name in (
+                      [client.get("client_info", {}).get("android_client_info", {}).get("package_name")]
+                      if isinstance(client.get("client_info"), dict)
+                      else []
+                  )
+                  if package_name
+          }
+          expected_package = "com.aistudio.pulsesocial.xkqmrw"
+          if package_names and expected_package not in package_names:
+                  raise SystemExit(
+                      f"::error::{path} is for Android package(s) {sorted(package_names)}, "
+                      f"not {expected_package}"
+                  )
           PY
-          fi
 
       - name: Build Android APK
         run: |
