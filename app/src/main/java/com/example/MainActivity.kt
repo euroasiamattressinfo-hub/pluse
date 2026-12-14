@@ -92,6 +92,7 @@ import com.example.ui.viewmodel.MainTab
 import com.example.ui.viewmodel.PulseViewModel
 import com.example.ui.viewmodel.UiState
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
@@ -131,13 +132,44 @@ fun AppContent(
     currentLanguage: AppLanguage,
     onLanguageSelected: (AppLanguage) -> Unit
 ) {
+    val context = LocalContext.current
     var authInstance by remember { mutableStateOf<FirebaseAuth?>(null) }
     var currentUser by remember { mutableStateOf<FirebaseUser?>(null) }
+    var firebaseConfigMissing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
+        val initialized = withContext(Dispatchers.IO) {
+            FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
+        }
+        if (!initialized) {
+            firebaseConfigMissing = true
+            return@LaunchedEffect
+        }
         val auth = withContext(Dispatchers.IO) { Firebase.auth }
         currentUser = auth.currentUser
         authInstance = auth
+    }
+
+    if (firebaseConfigMissing) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(24.dp),
+            contentAlignment = androidx.compose.ui.Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                tonalElevation = 2.dp
+            ) {
+                Text(
+                    text = "Firebase configuration (google-services.json) is missing from this build. Add app/google-services.json in GitHub or configure GOOGLE_SERVICES_JSON secret and rebuild.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(20.dp)
+                )
+            }
+        }
+        return
     }
 
     val activeAuth = authInstance
