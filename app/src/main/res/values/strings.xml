@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Pulse</string>
+    <string name="tagline">Real connections. Live conversations.</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="nav_feed">Feed</string>
+    <string name="nav_people">People</string>
+    <string name="nav_chat">Chat</string>
+    <string name="nav_profile">Profile</string>
+    <string name="error_generic">Something went wrong. Please try again.</string>
+</resources>

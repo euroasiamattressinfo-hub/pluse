@@ -1,0 +1,6 @@
+{
+  "name": "Pulse",
+  "description": "A social media app with rich user profiles, community feed, and real-time live chat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
