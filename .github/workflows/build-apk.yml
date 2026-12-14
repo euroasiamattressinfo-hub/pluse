@@ -61,6 +61,26 @@ jobs:
             echo "::warning::app/google-services.json not found in repository or GOOGLE_SERVICES_JSON secret."
           fi
 
+          if [ -f app/google-services.json ]; then
+            python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("app/google-services.json")
+          try:
+              config = json.loads(path.read_text(encoding="utf-8"))
+          except json.JSONDecodeError as exc:
+              raise SystemExit(
+                  f"::error::{path} is not valid JSON at line {exc.lineno}, column {exc.colno}: {exc.msg}"
+              )
+
+          if not isinstance(config, dict) or "project_info" not in config or "client" not in config:
+              raise SystemExit(
+                  f"::error::{path} is missing required Firebase fields: project_info and client"
+              )
+          PY
+          fi
+
       - name: Build Android APK
         run: |
           chmod +x gradlew
