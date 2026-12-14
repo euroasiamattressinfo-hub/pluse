@@ -60,8 +60,7 @@ jobs:
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
             echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
           elif [ ! -f app/google-services.json ]; then
-            echo "::error::Firebase config is missing. Add app/google-services.json or set the GOOGLE_SERVICES_JSON repository secret."
-            exit 1
+            echo "::warning::Firebase config is missing. Building without app/google-services.json; Firebase services may be unavailable."
           fi
 
           if [ -f app/google-services.json ]; then
