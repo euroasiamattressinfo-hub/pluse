@@ -74,12 +74,14 @@ jobs:
                       config = json.loads(raw)
                   except json.JSONDecodeError:
                       try:
-                          decoded = base64.b64decode(raw, validate=True).decode("utf-8")
+                          compact = "".join(raw.split())
+                          decoded = base64.b64decode(compact, validate=True).decode("utf-8-sig")
                           config = json.loads(decoded)
                       except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
                           raise SystemExit(
                               "::error::GOOGLE_SERVICES_JSON is neither valid JSON nor valid "
-                              "base64-encoded JSON."
+                              "base64-encoded JSON. Paste the contents of google-services.json "
+                              "or generate base64 with: base64 -w0 app/google-services.json"
                           ) from exc
 
                   path.parent.mkdir(parents=True, exist_ok=True)
